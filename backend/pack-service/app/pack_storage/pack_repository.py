@@ -55,13 +55,18 @@ class PackRepository:
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
 
         archive_path = self._archive_pack(pack_dir)
-        record = self.registry.register(manifest, str(pack_dir), str(archive_path))
-        record["manifest_path"] = str(manifest_path)
-        record["valid"] = self.manifest_validator.validate(manifest)[0]
-        return record
+        rel_pack_dir = self._to_storage_relative_path(pack_dir)
+        rel_archive_path = self._to_storage_relative_path(archive_path)
+        record = self.registry.register(manifest, rel_pack_dir, rel_archive_path)
+        hydrated = self._hydrate_record(record)
+        hydrated["valid"] = self.manifest_validator.validate(manifest)[0]
+        return hydrated
 
-    def list_packs(self) -> list[dict[str, Any]]:
-        return [self._hydrate_record(record) for record in self.registry.list()]
+    def list_packs(self, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return [self._hydrate_record(record) for record in self.registry.list(limit=limit, offset=offset)]
+
+    def count_packs(self) -> int:
+        return self.registry.count()
 
     def get_pack(self, pack_id: str, version: str | None = None) -> dict[str, Any] | None:
         record = self.registry.get(pack_id, version)
@@ -70,15 +75,15 @@ class PackRepository:
     def remove_pack(self, pack_id: str, version: str | None = None) -> None:
         record = self.registry.get(pack_id, version)
         if record:
-            pack_dir = Path(str(record.get("pack_dir") or ""))
-            archive_path = Path(str(record.get("archive_path") or ""))
+            pack_dir = self._resolve_storage_path(record.get("pack_dir"))
+            archive_path = self._resolve_storage_path(record.get("archive_path"))
             try:
-                if pack_dir.exists():
+                if pack_dir.exists() and pack_dir.is_relative_to(self.storage_root.resolve()):
                     shutil.rmtree(pack_dir)
             except Exception as exc:
                 logger.warning("Failed to remove pack directory %s: %s", pack_dir, exc)
             try:
-                if archive_path.exists():
+                if archive_path.exists() and archive_path.is_relative_to(self.storage_root.resolve()):
                     archive_path.unlink()
             except Exception as exc:
                 logger.warning("Failed to remove archive %s: %s", archive_path, exc)
@@ -103,8 +108,15 @@ class PackRepository:
             return False, ["manifest:not-found"]
         return self.manifest_validator.validate(manifest)
 
-    def search(self, **criteria: Any) -> list[dict[str, Any]]:
-        return [self._hydrate_record(record) for record in self.registry.search(**criteria)]
+    def search(self, limit: int | None = None, offset: int = 0, **criteria: Any) -> list[dict[str, Any]]:
+        return [self._hydrate_record(record) for record in self.registry.search(limit=limit, offset=offset, **criteria)]
+
+    def _to_storage_relative_path(self, path: Path) -> str:
+        resolved = path.resolve()
+        root = self.storage_root.resolve()
+        if resolved.is_relative_to(root):
+            return resolved.relative_to(root).as_posix()
+        return str(path)
 
     def _resolve_storage_path(self, raw_path: Any) -> Path:
         if not raw_path:
@@ -131,7 +143,8 @@ class PackRepository:
         hydrated["pack_dir"] = str(pack_dir)
         manifest_path = pack_dir / "manifest.json"
         hydrated["manifest_exists"] = manifest_path.exists()
-        if manifest_path.exists():
+        needs_manifest_read = not hydrated.get("checksum") or not hydrated.get("artifact_counts")
+        if manifest_path.exists() and needs_manifest_read:
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 manifest_pack_id = manifest.get("pack_id")

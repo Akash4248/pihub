@@ -31,8 +31,11 @@ class PackRegistry:
         self.store.upsert(record)
         return record
 
-    def list(self) -> list[dict[str, Any]]:
-        return self.store.list()
+    def list(self, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.store.list(limit=limit, offset=offset)
+
+    def count(self) -> int:
+        return self.store.count()
 
     def get(self, pack_id: str, version: str | None = None) -> dict[str, Any] | None:
         return self.store.get(pack_id, version)
@@ -40,7 +43,7 @@ class PackRegistry:
     def remove(self, pack_id: str, version: str | None = None) -> None:
         self.store.remove(pack_id, version)
 
-    def search(self, **criteria: Any) -> list[dict[str, Any]]:
+    def search(self, limit: int | None = None, offset: int = 0, **criteria: Any) -> list[dict[str, Any]]:
         from ..pack_system.version_manager import VersionManager
         records = self.store.list()
         results: list[dict[str, Any]] = []
@@ -64,4 +67,8 @@ class PackRegistry:
                     break
             if matched:
                 results.append(record)
+        if offset > 0:
+            results = results[offset:]
+        if limit is not None:
+            results = results[:limit]
         return results

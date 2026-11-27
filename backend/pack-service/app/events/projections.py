@@ -138,6 +138,15 @@ class PackProjections:
                         current_version_num = excluded.current_version_num;
                 """, (aggregate_id, version, occurred_at, event_id, aggregate_version))
 
+            elif event_type == "PackDeleted":
+                conn.execute("""
+                    UPDATE pack_state
+                    SET publication_status = 'deleted',
+                        last_event_id = ?,
+                        current_version_num = ?
+                    WHERE pack_id = ? AND version = ?;
+                """, (event_id, aggregate_version, aggregate_id, version))
+
     def get_pack_state(self, pack_id: str, version: Optional[str] = None) -> Optional[dict[str, Any]]:
         with self._get_connection() as conn:
             if version:

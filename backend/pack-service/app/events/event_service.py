@@ -61,6 +61,7 @@ class PackEventService:
         self.projections.apply_event(event)
         return event
 
+
     def record_pack_published(
         self,
         pack_id: str,
@@ -99,6 +100,7 @@ class PackEventService:
         self.projections.apply_event(event)
         return event
 
+
     def record_pack_downloaded(
         self,
         pack_id: str,
@@ -130,6 +132,7 @@ class PackEventService:
         )
         self.projections.apply_event(event)
         return event
+
 
     def record_pack_synchronized(
         self,
@@ -163,6 +166,7 @@ class PackEventService:
         self.projections.apply_event(event)
         return event
 
+
     def record_pack_updated(
         self,
         pack_id: str,
@@ -188,6 +192,49 @@ class PackEventService:
         )
         self.projections.apply_event(event)
         return event
+
+    def record_pack_deleted(
+        self,
+        pack_id: str,
+        version: str = "1.0.0",
+        actor_id: Optional[str] = "admin",
+        actor_type: Optional[str] = "admin",
+        reason: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Record PackDeleted when a pack is removed from the repository."""
+        next_version = self.store.get_latest_version(pack_id) + 1
+        event = self.store.append_event(
+            aggregate_id=pack_id,
+            expected_version=next_version,
+            event_type="PackDeleted",
+            actor_id=actor_id,
+            actor_type=actor_type,
+            payload={"version": version, "reason": reason},
+        )
+        self.projections.apply_event(event)
+        return event
+
+    def backfill_packs(self, packs: list[dict[str, Any]]) -> int:
+        """Ensure every existing pack in the repository has an initial PackCreated event."""
+        created_count = 0
+        for pack in packs:
+            pack_id = pack.get("pack_id")
+            if not pack_id:
+                continue
+            if self.store.get_latest_version(pack_id) == 0:
+                self.record_pack_created(
+                    pack_id=pack_id,
+                    version=str(pack.get("version") or "1.0.0"),
+                    grade=pack.get("grade"),
+                    subject=pack.get("subject"),
+                    chapter=pack.get("chapter"),
+                    checksum=pack.get("checksum"),
+                    size_bytes=int(pack.get("size_bytes") or 0),
+                    chunk_count=int((pack.get("artifact_counts") or {}).get("content") or 0),
+                    actor_id="startup_backfill",
+                )
+                created_count += 1
+        return created_count
 
     def get_history(self, pack_id: str) -> list[dict[str, Any]]:
         return self.store.get_events(pack_id)

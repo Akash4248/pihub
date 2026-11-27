@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from shared.security import require_admin
 
 from .pack_download_service import PackDownloadService
 from .pack_response_models import (
@@ -49,8 +50,15 @@ def _load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _load_artifacts(record: dict[str, Any]) -> dict[str, Any]:
-    pack_dir = Path(record["pack_dir"])
+def _load_artifacts(record: dict[str, Any], repository: Any = None) -> dict[str, Any]:
+    raw_dir = record.get("pack_dir") or ""
+    if repository is not None and hasattr(repository, "_resolve_storage_path"):
+        pack_dir = repository._resolve_storage_path(raw_dir).resolve()
+        base_dir = repository.storage_root.resolve()
+        if not pack_dir.is_relative_to(base_dir):
+            raise HTTPException(status_code=403, detail="Access denied: invalid pack path outside storage directory")
+    else:
+        pack_dir = Path(raw_dir).resolve()
     return {
         "content": _load_json(pack_dir / "content.json"),
         "chapter_knowledge": _load_json(pack_dir / "chapter_knowledge.json") or {},
@@ -64,14 +72,29 @@ def _load_artifacts(record: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/packs/list")
-def list_packs(request: Request) -> dict[str, Any]:
-    packs = _repository(request).list_packs()
-    return {"packs": [PackListItem(**pack).model_dump() for pack in packs], "total_count": len(packs)}
+def list_packs(
+    request: Request,
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    repo = _repository(request)
+    packs = repo.list_packs(limit=limit, offset=offset)
+    total_count = repo.count_packs() if hasattr(repo, "count_packs") else len(packs)
+    return {
+        "packs": [PackListItem(**pack).model_dump() for pack in packs],
+        "total_count": total_count,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get("/packs")
-def list_packs_legacy(request: Request) -> dict[str, Any]:
-    return list_packs(request)
+def list_packs_legacy(
+    request: Request,
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    return list_packs(request, limit=limit, offset=offset)
 
 
 @router.get("/packs/search")
@@ -82,9 +105,24 @@ def search_packs(
     chapter: str | None = Query(default=None),
     language: str | None = Query(default=None),
     version: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
-    packs = _repository(request).search(grade=grade, subject=subject, chapter=chapter, language=language, version=version)
-    return {"packs": [PackListItem(**pack).model_dump() for pack in packs], "total_count": len(packs)}
+    packs = _repository(request).search(
+        limit=limit,
+        offset=offset,
+        grade=grade,
+        subject=subject,
+        chapter=chapter,
+        language=language,
+        version=version,
+    )
+    return {
+        "packs": [PackListItem(**pack).model_dump() for pack in packs],
+        "total_count": len(packs),
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get("/packs/{pack_id}")
@@ -93,6 +131,36 @@ def get_pack_metadata(pack_id: str, request: Request, version: str | None = Quer
     if record is None:
         raise HTTPException(status_code=404, detail="Pack not found")
     return PackListItem(**record).model_dump()
+
+
+@router.delete("/packs/{pack_id}")
+def delete_pack(
+    pack_id: str,
+    request: Request,
+    version: str | None = Query(default=None),
+    reason: str | None = Query(default=None),
+    _admin: bool = Depends(require_admin),
+) -> dict[str, Any]:
+    repo = _repository(request)
+    record = repo.get_pack(pack_id, version)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Pack not found")
+
+    target_version = version or str(record.get("version") or "1.0.0")
+    repo.remove_pack(pack_id, version)
+
+    event_service = getattr(request.app.state, "event_service", None)
+    if event_service:
+        try:
+            event_service.record_pack_deleted(
+                pack_id=pack_id,
+                version=target_version,
+                reason=reason,
+            )
+        except Exception as exc:
+            logger.warning("Failed to record PackDeleted event for %s: %s", pack_id, exc)
+
+    return {"status": "deleted", "pack_id": pack_id, "version": target_version}
 
 
 @router.get("/packs/{pack_id}/manifest")
@@ -112,7 +180,7 @@ def get_pack_preview(pack_id: str, request: Request, version: str | None = Query
     if manifest is None:
         raise HTTPException(status_code=404, detail="Pack manifest not found")
 
-    artifacts = _load_artifacts(record)
+    artifacts = _load_artifacts(record, _repository(request))
     quality = _scorer(request).score(manifest, artifacts)
     preview = PackPreviewResponse(
         manifest=ManifestResponse(**manifest),
@@ -162,7 +230,7 @@ def download_pack(pack_id: str, request: Request, version: str | None = Query(de
         except Exception as exc:
             logger.warning("Event logging skipped for pack download: %s", exc)
 
-    return PackDownloadService().download(record)
+    return PackDownloadService().download(record, request=request)
 
 
 @router.post("/packs/{pack_id}/validate")
@@ -172,7 +240,7 @@ def validate_pack(pack_id: str, request: Request, version: str | None = Query(de
     if manifest is None or record is None:
         raise HTTPException(status_code=404, detail="Pack not found")
 
-    artifacts = _load_artifacts(record)
+    artifacts = _load_artifacts(record, _repository(request))
     result = _validator(request).validate(manifest, artifacts, _scorer(request).score(manifest, artifacts).model_dump())
     return PackValidationReport(pack_id=pack_id, version=str(manifest.get("version", "1.0.0")), valid=result.valid, errors=result.errors, warnings=result.warnings).model_dump()
 
@@ -204,5 +272,5 @@ def evaluate_pack(pack_id: str, request: Request, version: str | None = Query(de
     record = _repository(request).get_pack(pack_id, version)
     if manifest is None or record is None:
         raise HTTPException(status_code=404, detail="Pack not found")
-    artifacts = _load_artifacts(record)
+    artifacts = _load_artifacts(record, _repository(request))
     return _eval_runner(request).run(manifest, artifacts, _repository(request).list_packs())

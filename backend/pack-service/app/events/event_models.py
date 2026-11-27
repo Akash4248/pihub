@@ -11,6 +11,7 @@ class PackEventType(str, Enum):
     PACK_DOWNLOADED = "PackDownloaded"
     PACK_SYNCHRONIZED = "PackSynchronized"
     PACK_UPDATED = "PackUpdated"
+    PACK_DELETED = "PackDeleted"
 
 
 class PackEvent(BaseModel):

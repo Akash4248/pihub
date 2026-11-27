@@ -82,6 +82,9 @@ class EducationalRetrievalEngine:
         related: list[str],
     ) -> tuple[float, str]:
         payload_topics = {str(t).lower() for t in (payload.get("topics") or [])}
+        payload_topics.update(str(k).lower() for k in (payload.get("keywords") or []))
+        if payload.get("topic"):
+            payload_topics.add(str(payload["topic"]).lower())
         inferred = {t.lower() for t in inferred_topics}
         prereq = {t.lower() for t in prerequisites}
         rel = {t.lower() for t in related}

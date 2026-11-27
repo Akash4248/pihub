@@ -300,7 +300,7 @@ async def pack_manifest(pack_id: str) -> dict[str, Any]:
 @router.get("/packs/{pack_id}/download")
 async def pack_download(pack_id: str, request: Request) -> StreamingResponse:
     downstream_headers = {}
-    for h in ("x-classroom-id", "x-device-id", "x-user-id"):
+    for h in ("x-classroom-id", "x-device-id", "x-user-id", "range"):
         val = request.headers.get(h)
         if val:
             downstream_headers[h] = val

@@ -137,16 +137,31 @@ class EducationalChunkerV2:
         current_len = 0
         overlap_tail = ""
 
-        def flush() -> None:
+        def _snap_overlap_tail(text: str) -> str:
+            if not self.overlap_chars or len(text) <= self.overlap_chars:
+                return text if self.overlap_chars else ""
+            raw = text[-self.overlap_chars :]
+            # Snap forward to the first whitespace boundary so we don't start mid-word.
+            if len(text) > self.overlap_chars and not text[-self.overlap_chars - 1].isspace():
+                ws_idx = raw.find(" ")
+                if 0 <= ws_idx < len(raw) - 1:
+                    raw = raw[ws_idx + 1 :]
+            return raw.strip()
+
+        def flush(reset_overlap: bool = False) -> None:
             nonlocal current, current_len, overlap_tail
             if not current:
+                if reset_overlap:
+                    overlap_tail = ""
                 return
             text = "\n\n".join(current).strip()
             if not text:
                 current, current_len = [], 0
+                if reset_overlap:
+                    overlap_tail = ""
                 return
-            # Carry the trailing sentence(s) forward as overlap.
-            overlap_tail = text[-self.overlap_chars :] if self.overlap_chars else ""
+            # Carry the trailing word-aligned tail forward as overlap.
+            overlap_tail = "" if reset_overlap else _snap_overlap_tail(text)
             chunk_type = self.classifier.classify(text)
             metadata = self.metadata_builder.build(
                 text=text,
@@ -171,7 +186,7 @@ class EducationalChunkerV2:
                 force_atomic = self.formula_preserver.is_formula_block(piece) or self.boundary_detector.is_boundary_start(piece)
 
                 if force_atomic:
-                    flush()
+                    flush(reset_overlap=True)
                     # A formula/boundary block that is still overlong must be
                     # split too (it may be a long narrative containing one
                     # equation); otherwise it would overflow the cap.
@@ -194,7 +209,7 @@ class EducationalChunkerV2:
 
                 if current and (current_len + paragraph_len + 2) > self.max_chunk_chars:
                     flush()
-                    if overlap_tail:
+                    if overlap_tail and (len(overlap_tail) + paragraph_len + 2) <= self.max_chunk_chars:
                         current = [overlap_tail]
                         current_len = len(overlap_tail) + 2
 

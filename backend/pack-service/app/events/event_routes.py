@@ -4,6 +4,7 @@ import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from shared.security import require_admin
 
 from app.events.event_models import (
     ClassroomDistributionState,
@@ -36,6 +37,7 @@ def publish_pack(
     request: Request,
     payload: Optional[PublishPackRequest] = None,
     version: Optional[str] = Query(default=None),
+    _admin: bool = Depends(require_admin),
 ) -> dict[str, Any]:
     """Publish a generated learning pack, making it approved for classroom distribution."""
     service = _event_service(request)
@@ -137,7 +139,10 @@ def acknowledge_synchronization(
 
 
 @router.post("/packs/events/replay", response_model=dict[str, Any])
-def replay_event_projections(request: Request) -> dict[str, Any]:
+def replay_event_projections(
+    request: Request,
+    _admin: bool = Depends(require_admin),
+) -> dict[str, Any]:
     """
     Event Sourcing Demonstration: Clears the CQRS read model tables and replays
     all events from the immutable event store to reconstruct identical state.

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import logging
 import os
 from pathlib import Path
@@ -41,11 +43,6 @@ PDF_LIBRARY_PATH = os.getenv("PDF_LIBRARY_PATH") or str(find_textbooks_root(Path
 PDF_MANIFEST_PATH = os.getenv("PDF_MANIFEST_PATH") or str(Path(PACK_STORAGE_PATH) / "pdf_manifests" / "pdf_manifest.json")
 CURRICULUM_MANIFEST_PATH = os.getenv("CURRICULUM_MANIFEST_PATH") or str(Path(PACK_STORAGE_PATH).parent / "curriculum" / "curriculum_manifest.json")
 
-app = FastAPI(title="Pack Management Service", version="2.0.0")
-app.add_middleware(TracingMiddleware, service_name="pack-service")
-app.add_middleware(InternalAuthMiddleware)
-
-
 def _pack_generator() -> PackGenerator:
     return PackGenerator(
         qdrant_url=QDRANT_URL,
@@ -55,36 +52,74 @@ def _pack_generator() -> PackGenerator:
     )
 
 
-@app.on_event("startup")
-async def startup_event() -> None:
+def _run_startup_background_tasks(
+    pack_repository: PackRepository,
+    event_service: PackEventService,
+    pdf_registration_service: PdfRegistrationService,
+    pdf_library_path: Path,
+) -> None:
+    try:
+        if pdf_library_path.exists():
+            scan_report = pdf_registration_service.rebuild_catalog()
+            logger.info("PDF library catalog rebuilt: %s", scan_report)
+    except Exception as exc:
+        logger.warning("Background PDF catalog rebuild failed: %s", exc)
+
+    try:
+        backfilled = event_service.backfill_packs(pack_repository.list_packs())
+        if backfilled:
+            logger.info("Backfilled PackCreated events for %d existing packs", backfilled)
+    except Exception as exc:
+        logger.warning("Background PackCreated backfill failed: %s", exc)
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
     storage_root = Path(PACK_STORAGE_PATH)
     storage_root.mkdir(parents=True, exist_ok=True)
 
     event_db_path = storage_root / "pack_events.sqlite3"
-    app.state.event_service = PackEventService(event_db_path)
+    app_instance.state.event_service = PackEventService(event_db_path)
     logger.info("Pack Event Store initialized at: %s", event_db_path)
 
-    app.state.pack_repository = PackRepository(storage_root)
+    app_instance.state.pack_repository = PackRepository(storage_root)
     pdf_repository = PdfRepository(Path(PDF_MANIFEST_PATH), library_root=Path(PDF_LIBRARY_PATH))
-    app.state.pdf_repository = pdf_repository
-    app.state.pdf_registration_service = PdfRegistrationService(
+    app_instance.state.pdf_repository = pdf_repository
+    app_instance.state.pdf_registration_service = PdfRegistrationService(
         pdf_repository,
         Path(PDF_LIBRARY_PATH),
         curriculum_manifest_path=Path(CURRICULUM_MANIFEST_PATH),
     )
-    if Path(PDF_LIBRARY_PATH).exists():
-        scan_report = app.state.pdf_registration_service.rebuild_catalog()
-        logger.info("PDF library catalog rebuilt: %s", scan_report)
-    app.state.pack_validator = PackValidator()
-    app.state.quality_scorer = QualityScorer()
-    app.state.retrieval_benchmark = RetrievalBenchmark()
-    app.state.educational_eval_runner = EducationalEvalRunner()
-    app.state.sync_manifest_generator = SyncManifestGenerator()
-    app.state.delta_builder = DeltaBuilder()
-    app.state.pack_generator = _pack_generator()
+    app_instance.state.pack_validator = PackValidator()
+    app_instance.state.quality_scorer = QualityScorer()
+    app_instance.state.retrieval_benchmark = RetrievalBenchmark()
+    app_instance.state.educational_eval_runner = EducationalEvalRunner()
+    app_instance.state.sync_manifest_generator = SyncManifestGenerator()
+    app_instance.state.delta_builder = DeltaBuilder()
+    app_instance.state.pack_generator = _pack_generator()
+
+    bg_task = asyncio.create_task(
+        asyncio.to_thread(
+            _run_startup_background_tasks,
+            app_instance.state.pack_repository,
+            app_instance.state.event_service,
+            app_instance.state.pdf_registration_service,
+            Path(PDF_LIBRARY_PATH),
+        )
+    )
 
     logger.info("Pack service storage ready: %s", storage_root)
     logger.info("PDF reader manifest ready: %s", PDF_MANIFEST_PATH)
+    try:
+        yield
+    finally:
+        if not bg_task.done():
+            bg_task.cancel()
+
+
+app = FastAPI(title="Pack Management Service", version="2.0.0", lifespan=lifespan)
+app.add_middleware(TracingMiddleware, service_name="pack-service")
+app.add_middleware(InternalAuthMiddleware)
 
 
 @app.get("/health", tags=["Health"])

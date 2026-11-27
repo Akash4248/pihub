@@ -78,7 +78,9 @@ def is_formula_only(text: str) -> bool:
     stripped = str(text or "").strip()
     if len(stripped) > 220:
         return False
-    symbols = sum(1 for char in stripped if char in "=+-×÷*/^√∠∆π≤≥<>°")
+    symbols = sum(1 for char in stripped if char in "=+-×÷*/^√∠∆π≤≥<>°→")
+    if "→" in stripped or "->" in stripped:
+        return word_count(stripped) <= 18
     return symbols >= 2 and word_count(stripped) <= 18
 
 
@@ -139,6 +141,10 @@ def _merge_chunk_group(chunks: list[dict[str, Any]], min_words: int, target_max_
     buffer_texts: list[str] = []
     merged_count = 0
 
+    def _is_formula_chunk(chunk: dict[str, Any]) -> bool:
+        meta = chunk.get("metadata") if isinstance(chunk.get("metadata"), dict) else {}
+        return str(meta.get("chunk_type") or "").lower() == "formula"
+
     def flush() -> None:
         nonlocal buffer, buffer_texts
         if buffer is None:
@@ -161,6 +167,15 @@ def _merge_chunk_group(chunks: list[dict[str, Any]], min_words: int, target_max_
             buffer = chunk
             buffer_texts = [text]
             continue
+
+        # Keep atomic formula chunks isolated unless the buffer itself is empty;
+        # otherwise a formula chunk can be absorbed or have its chunk_type erased.
+        if _is_formula_chunk(chunk) or _is_formula_chunk(buffer):
+            flush()
+            buffer = chunk
+            buffer_texts = [text]
+            continue
+
         candidate = "\n\n".join([*buffer_texts, text])
         if word_count("\n\n".join(buffer_texts)) < min_words or word_count(candidate) <= target_max_words:
             buffer_texts.append(text)
@@ -223,8 +238,10 @@ def repair_chunks(
         final_chunks = []
         for chunk in grouped:
             text = str(chunk.get("text") or "")
+            meta = chunk.get("metadata") if isinstance(chunk.get("metadata"), dict) else {}
+            is_formula_meta = str(meta.get("chunk_type") or "").lower() == "formula"
             category = classify_extraction_chunk(text)
-            if category in {"GOOD"}:
+            if category in {"GOOD", "FORMULA_ONLY"} or is_formula_meta:
                 final_chunks.append(chunk)
             else:
                 removed[category] += 1
