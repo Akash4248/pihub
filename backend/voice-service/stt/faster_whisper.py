@@ -7,9 +7,44 @@ import time
 import logging
 from collections.abc import AsyncIterator
 
+from pathlib import Path
 from .base import Transcript, TranscriptEvent, VoiceBackend
 
 logger = logging.getLogger(__name__)
+
+_LANGUAGE_MAP = {
+    "en": "en",
+    "eng": "en",
+    "english": "en",
+    "kn": "kn",
+    "kan": "kn",
+    "kannada": "kn",
+    "hi": "hi",
+    "hin": "hi",
+    "hindi": "hi",
+}
+
+
+def normalize_whisper_language(language: str | None) -> str | None:
+    if not language:
+        return None
+    cleaned = language.strip().lower().replace("_", "-")
+    if cleaned in {"", "auto", "detect"}:
+        return None
+    primary = cleaned.split("-")[0]
+    return _LANGUAGE_MAP.get(cleaned) or _LANGUAGE_MAP.get(primary) or primary
+
+
+def _default_whisper_download_root() -> str:
+    env_dir = os.getenv("WHISPER_DOWNLOAD_ROOT")
+    if env_dir:
+        return env_dir
+    docker_dir = Path("/models/whisper")
+    if docker_dir.exists() or os.access(docker_dir.parent, os.W_OK):
+        return str(docker_dir)
+    local_dir = Path(__file__).resolve().parents[2] / ".local_run" / "models" / "whisper"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    return str(local_dir)
 
 
 class FasterWhisperBackend(VoiceBackend):
@@ -53,7 +88,7 @@ class FasterWhisperBackend(VoiceBackend):
                 self.model_size,
                 device=self.device,
                 compute_type=self.compute_type,
-                download_root="/models",
+                download_root=_default_whisper_download_root(),
             )
             logger.info("Faster Whisper model loaded successfully")
             self.loaded = True
@@ -79,8 +114,9 @@ class FasterWhisperBackend(VoiceBackend):
                 tmp.flush()
 
                 kwargs: dict[str, object] = {}
-                if language:
-                    kwargs["language"] = language
+                norm_lang = normalize_whisper_language(language)
+                if norm_lang:
+                    kwargs["language"] = norm_lang
 
                 segments, info = self.model.transcribe(tmp.name, beam_size=5, **kwargs)
                 collected: list[str] = []

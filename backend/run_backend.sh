@@ -65,6 +65,7 @@ SERVICES=(
   "inference-service:inference-service:app.main:app:8010"
   "pihub:pihub:api.main:app:8020"
   "pack-service:pack-service:app.main:app:8030"
+  "voice-service:voice-service:app:app:8050"
 )
 
 DOCKER_STORES=(qdrant mongo)
@@ -143,6 +144,8 @@ start_service() {
   INFERENCE_SERVICE_URL="${INFERENCE_SERVICE_URL:-http://localhost:8010}" \
   PIHUB_URL="${PIHUB_URL:-http://localhost:8020}" \
   PACK_SERVICE_URL="${PACK_SERVICE_URL:-http://localhost:8030}" \
+  VOICE_SERVICE_URL="${VOICE_SERVICE_URL:-http://localhost:8050}" \
+  VOICE_SERVICE_ENABLED="${VOICE_SERVICE_ENABLED:-true}" \
   SIMULATIONS_DIR="${SIMULATIONS_DIR:-$ROOT/../phet_downloads}" \
   QDRANT_URL="${QDRANT_URL:-http://localhost:6333}" \
   MONGO_URL="${MONGO_URL:-mongodb://localhost:27017}" \

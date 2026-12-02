@@ -16,8 +16,10 @@ def get_stt_engine() -> VoiceBackend:
         primary: VoiceBackend = Gemma4AudioBackend()
         fallback: VoiceBackend = FasterWhisperBackend()
         return VoiceBackendManager(primary, fallback, primary_name="gemma4_audio", fallback_name="faster_whisper")
-    if voice_backend in {"faster_whisper", "whisper", "faster-whisper"}:
-        return FasterWhisperBackend()
+    if voice_backend in {"auto", "faster_whisper", "whisper", "faster-whisper"}:
+        primary_fw: VoiceBackend = FasterWhisperBackend()
+        fallback_mock: VoiceBackend = MockSTTEngine()
+        return VoiceBackendManager(primary_fw, fallback_mock, primary_name="faster_whisper", fallback_name="mock_stt")
     if voice_backend in {"distil-whisper", "distil_whisper"}:
         return DistilWhisperSTTEngine()
     return MockSTTEngine()

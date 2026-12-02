@@ -202,6 +202,8 @@ services:
       PIHUB_URL: ${PIHUB_URL:-http://pihub:8020}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       PACK_SERVICE_URL: ${PACK_SERVICE_URL:-http://pack-service:8030}
+      VOICE_SERVICE_URL: ${VOICE_SERVICE_URL:-http://voice-service:8050}
+      VOICE_SERVICE_ENABLED: ${VOICE_SERVICE_ENABLED:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     depends_on:
       - content-pipeline
@@ -255,6 +257,39 @@ services:
     healthcheck:
       <<: *python-healthcheck
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/health', timeout=2).read()"]
+      start_period: 30s
+    mem_limit: 2048m
+    cpus: 2.0
+
+  voice-service:
+    build:
+      context: .
+      dockerfile: voice-service/Dockerfile
+      network: host
+    container_name: pihub-voice-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      VOICE_SERVICE_ENABLED: ${VOICE_SERVICE_ENABLED:-true}
+      VOICE_BACKEND: ${VOICE_BACKEND:-faster_whisper}
+      TTS_PROVIDER: ${TTS_PROVIDER:-auto}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_DOWNLOAD_ROOT: ${WHISPER_DOWNLOAD_ROOT:-/shared/models/whisper}
+      VOICE_MODELS_DIR: ${VOICE_MODELS_DIR:-/shared/models/voice}
+      VOICE_AUDIO_ROOT: ${VOICE_AUDIO_ROOT:-/shared/voice_audio}
+      INFERENCE_SERVICE_URL: ${INFERENCE_SERVICE_URL:-http://inference-service:8010}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - shared_storage:/shared
+      - backend_logs:/logs
+    expose:
+      - "8050"
+    healthcheck:
+      <<: *python-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8050/health', timeout=2).read()"]
       start_period: 30s
     mem_limit: 2048m
     cpus: 2.0

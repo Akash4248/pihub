@@ -5,19 +5,35 @@ from config import get_runtime_settings
 from .base import TTSEngine
 from .mock import MockTTSEngine
 from .svara_tts import SvaraTTSEngine
+from .sherpa_onnx_tts import SherpaOnnxTTSEngine
 from .providers import AudioResult, SvaraLocalProvider
 
+
 def get_tts_engine() -> TTSEngine:
-    provider = os.getenv("TTS_PROVIDER", "auto").lower()
+    provider = os.getenv("TTS_PROVIDER", "auto").strip().lower()
+    if provider == "mock":
+        return MockTTSEngine()
+    if provider == "sherpa":
+        return SherpaOnnxTTSEngine()
     if provider == "svara":
         return SvaraTTSEngine()
-    if provider not in {"auto", "mock"}:
-        return MockTTSEngine()
 
+    # In auto mode: prefer Svara if explicitly provisioned, otherwise use
+    # SherpaOnnxTTSEngine (which supports en + kn ONNX and falls back cleanly to MockTTSEngine).
     runtime = get_runtime_settings()
-    model_available = runtime.svara_model_path.exists()
-    if runtime.voice_tts_enabled and model_available and runtime.svara_snac_decoder_path.exists():
+    if runtime.voice_tts_enabled and runtime.svara_model_path.exists() and runtime.svara_snac_decoder_path.exists():
         return SvaraTTSEngine()
+    if runtime.voice_tts_enabled:
+        return SherpaOnnxTTSEngine()
     return MockTTSEngine()
 
-__all__ = ["TTSEngine", "MockTTSEngine", "SvaraTTSEngine", "AudioResult", "SvaraLocalProvider", "get_tts_engine"]
+
+__all__ = [
+    "TTSEngine",
+    "MockTTSEngine",
+    "SvaraTTSEngine",
+    "SherpaOnnxTTSEngine",
+    "AudioResult",
+    "SvaraLocalProvider",
+    "get_tts_engine",
+]
