@@ -134,3 +134,24 @@ class LongTextbookRagE2ETests(unittest.TestCase):
             self.assertTrue(any("6CO2 + 6H2O" in item["text"] for item in ranked))
             # Verify keyword/topic matching is active (non-zero topic_score on matching chunks)
             self.assertTrue(any(item["ranking_debug"]["topic_band"] == "exact_topic" for item in ranked))
+
+    def test_adaptive_floor_preserves_multi_passage_recall(self) -> None:
+        hits = [
+            {"id": "h1", "score": 0.90, "payload": {"text": "Photosynthesis uses light energy in chloroplasts.", "subject": "science", "chunk_type": "explanation"}},
+            {"id": "h2", "score": 0.50, "payload": {"text": "Stomata allow carbon dioxide to enter the leaf.", "subject": "science", "chunk_type": "explanation"}},
+            {"id": "h3", "score": 0.48, "payload": {"text": "Water is transported from roots through xylem vessels.", "subject": "science", "chunk_type": "explanation"}},
+            {"id": "h4", "score": 0.05, "payload": {"text": "Unrelated noise fragment.", "subject": "history", "chunk_type": "explanation"}},
+        ]
+        ranked = self.engine.rank(
+            query="photosynthesis",
+            hits=hits,
+            limit=5,
+            routed_filters={"subject": "science"},
+            inferred_subject="science",
+            inferred_topics=[],
+            prerequisite_topics=[],
+            related_topics=[],
+        )
+        returned_ids = [r["id"] for r in ranked]
+        self.assertEqual(returned_ids, ["h1", "h2", "h3"])
+        self.assertNotIn("h4", returned_ids)

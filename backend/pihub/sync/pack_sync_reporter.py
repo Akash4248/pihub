@@ -25,6 +25,25 @@ class PackSyncReporter:
         self.internal_key = internal_key or INTERNAL_SERVICE_KEY
         self.timeout = timeout
 
+    def _build_headers(self) -> dict[str, str]:
+        headers = {
+            "Content-Type": "application/json",
+            "X-Internal-Service-Key": self.internal_key,
+        }
+        try:
+            from shared.auth import issue_service_token
+            from shared.logging import current_request_id
+            from shared.tracing import get_tracer
+
+            req_id = current_request_id.get()
+            if req_id:
+                headers["X-Request-ID"] = req_id
+            get_tracer(service_name="pihub").inject_headers(headers)
+            headers["X-Service-Token"] = issue_service_token("pihub", audience="pack-service")
+        except Exception:
+            pass
+        return headers
+
     async def report_synchronization(
         self,
         pack_id: str,
@@ -37,10 +56,7 @@ class PackSyncReporter:
     ) -> dict[str, Any]:
         """Send PackSynchronized acknowledgment to Pack Service."""
         endpoint = f"{self.pack_service_url}/internal/packs/{pack_id}/synchronization"
-        headers = {
-            "Content-Type": "application/json",
-            "X-Internal-Service-Key": self.internal_key,
-        }
+        headers = self._build_headers()
         room = classroom_id or DEFAULT_CLASSROOM_ID
         dev = device_id or os.getenv("PIHUB_DEVICE_ID", "pi_node_master")
         chk = checksum or "verified"
@@ -74,10 +90,7 @@ class PackSyncReporter:
     ) -> dict[str, Any]:
         """Synchronous version for threads and worker scripts."""
         endpoint = f"{self.pack_service_url}/internal/packs/{pack_id}/synchronization"
-        headers = {
-            "Content-Type": "application/json",
-            "X-Internal-Service-Key": self.internal_key,
-        }
+        headers = self._build_headers()
         room = classroom_id or DEFAULT_CLASSROOM_ID
         dev = device_id or os.getenv("PIHUB_DEVICE_ID", "pi_node_master")
         chk = checksum or "verified"

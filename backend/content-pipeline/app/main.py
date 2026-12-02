@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 from dataclasses import dataclass
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 try:
@@ -141,8 +142,23 @@ from app.generated_pack_ingestor import GeneratedPackIngestor
 from shared.tracing import TracingMiddleware
 from shared.events import Event, EventType, dispatch_event_safe
 
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    try:
+        pipeline.ensure_ready()
+    except Exception as exc:
+        logger.warning("Qdrant unavailable during startup: %s - running in degraded mode", str(exc)[:100])
+    if pipeline.auto_ingestion_service is not None:
+        await pipeline.auto_ingestion_service.startup()
+    try:
+        yield
+    finally:
+        if pipeline.auto_ingestion_service is not None:
+            await pipeline.auto_ingestion_service.shutdown()
+
+
 settings = get_settings()
-app = FastAPI(title="content-pipeline")
+app = FastAPI(title="content-pipeline", lifespan=lifespan)
 app.add_middleware(TracingMiddleware, service_name="content-pipeline")
 app.add_middleware(InternalAuthMiddleware)
 
@@ -1371,22 +1387,6 @@ class Pipeline:
 
 pipeline = Pipeline()
 report_renderer = ReportRenderer()
-
-
-@app.on_event("startup")
-async def startup() -> None:
-    try:
-        pipeline.ensure_ready()
-    except Exception as exc:
-        logger.warning("Qdrant unavailable during startup: %s - running in degraded mode", str(exc)[:100])
-    if pipeline.auto_ingestion_service is not None:
-        await pipeline.auto_ingestion_service.startup()
-
-
-@app.on_event("shutdown")
-async def shutdown() -> None:
-    if pipeline.auto_ingestion_service is not None:
-        await pipeline.auto_ingestion_service.shutdown()
 
 
 @app.get("/health", response_model=HealthResponse)

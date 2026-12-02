@@ -374,7 +374,7 @@ async def read_file_chunks_safely(
         total_read += len(chunk)
         if total_read > max_bytes:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Uploaded file exceeds maximum allowed limit of {max_bytes // (1024 * 1024)} MB.",
             )
         yield chunk

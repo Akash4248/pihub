@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from shared.db.ownership import DATA_OWNERSHIP_CATALOG
 from shared.discovery import ServiceInstance, get_service_registry
 from shared.resilience import get_circuit_breaker_registry
+from shared.security import require_admin
 from shared.saga import (
     PACK_PUBLICATION_SAGA_TYPE,
     get_saga_orchestrator,
@@ -29,7 +30,7 @@ async def get_circuit_breakers() -> dict[str, Any]:
     return {"circuit_breakers": registry.get_all_stats()}
 
 
-@router.post("/system/circuit-breakers/{service_name}/reset")
+@router.post("/system/circuit-breakers/{service_name}/reset", dependencies=[Depends(require_admin)])
 async def reset_circuit_breaker(service_name: str) -> dict[str, Any]:
     """Manually resets a tripped circuit breaker to CLOSED state."""
     registry = get_circuit_breaker_registry()
@@ -61,7 +62,7 @@ async def list_discovered_services() -> dict[str, Any]:
     return {"services": registry.list_all_services()}
 
 
-@router.post("/discovery/register")
+@router.post("/discovery/register", dependencies=[Depends(require_admin)])
 async def register_service_instance(req: RegisterInstanceRequest) -> dict[str, Any]:
     """Dynamically register a new microservice instance into the gateway service mesh."""
     registry = get_service_registry()
@@ -74,7 +75,7 @@ async def register_service_instance(req: RegisterInstanceRequest) -> dict[str, A
     return {"status": "registered", "instance": inst.model_dump()}
 
 
-@router.post("/discovery/deregister")
+@router.post("/discovery/deregister", dependencies=[Depends(require_admin)])
 async def deregister_service_instance(service_name: str, instance_id: str) -> dict[str, Any]:
     """Deregister an instance from the load-balancer pool."""
     registry = get_service_registry()
@@ -105,7 +106,7 @@ class StartPackSagaRequest(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.post("/sagas/pack-publication")
+@router.post("/sagas/pack-publication", dependencies=[Depends(require_admin)])
 async def trigger_pack_publication_saga(req: StartPackSagaRequest) -> dict[str, Any]:
     """Trigger an orchestrated Saga workflow to publish a learning pack across services.
 

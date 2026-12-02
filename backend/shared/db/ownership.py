@@ -16,6 +16,7 @@ class ServiceDomain(str, Enum):
     PACK_SERVICE = "pack-service"
     CONTENT_PIPELINE = "content-pipeline"
     INFERENCE_SERVICE = "inference-service"
+    VOICE_SERVICE = "voice-service"
     GATEWAY = "gateway"
 
 
@@ -28,8 +29,11 @@ DATA_OWNERSHIP_CATALOG: dict[ServiceDomain, dict[str, Any]] = {
     },
     ServiceDomain.PACK_SERVICE: {
         "db_filename": "pack_service.sqlite3",
-        "owned_entities": ["packs", "pack_manifests", "pack_versions", "pack_compilations", "export_jobs"],
-        "description": "Owns educational pack compilation status, versioning, chapter manifests, and bundle archives.",
+        "owned_entities": [
+            "packs", "pack_manifests", "pack_versions", "pack_compilations", "export_jobs",
+            "pack_index", "pack_events", "pack_state", "classroom_pack_state",
+        ],
+        "description": "Owns educational pack compilation status, versioning, chapter manifests, bundle archives, and pack lifecycle event store.",
     },
     ServiceDomain.CONTENT_PIPELINE: {
         "db_filename": "content_pipeline.sqlite3",
@@ -40,6 +44,11 @@ DATA_OWNERSHIP_CATALOG: dict[ServiceDomain, dict[str, Any]] = {
         "db_filename": "inference_service.sqlite3",
         "owned_entities": ["model_configs", "model_benchmarks", "inference_metrics", "prompt_cache_stats"],
         "description": "Owns LLM model metadata, runtime parameter configurations, and inference telemetry.",
+    },
+    ServiceDomain.VOICE_SERVICE: {
+        "db_filename": "voice_service.sqlite3",
+        "owned_entities": ["audio_manifests", "voice_sessions", "stt_metrics", "tts_cache"],
+        "description": "Owns speech-to-text/text-to-speech audio manifests, voice tutor sessions, and streaming audio cache.",
     },
     ServiceDomain.GATEWAY: {
         "db_filename": "gateway_audit.sqlite3",

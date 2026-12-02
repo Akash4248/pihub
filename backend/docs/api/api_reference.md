@@ -121,15 +121,25 @@ This document lists all the API endpoints available in the backend.
 
 ## Packs
 
-- **GET** `/packs` - Packs Get
+- **GET** `/packs` - Packs Get (supports `limit`, `offset`)
+- **GET** `/packs/list` - Packs List (supports `limit`, `offset`)
+- **GET** `/packs/search` - Packs Search (supports `grade`, `subject`, `chapter`, `language`, `version`, `limit`, `offset`)
 - **GET** `/packs/sync` - Packs Sync
 - **GET** `/packs/catalog` - Packs Catalog
 - **GET** `/packs/coverage` - Packs Coverage
 - **GET** `/packs/multilingual/plan` - Packs Multilingual Plan
 - **GET** `/packs/recommended` - Packs Recommended
+- **GET** `/packs/distribution/analytics` - Pack Distribution Analytics (CQRS)
 - **POST** `/packs/generate` - Packs Generate
+- **POST** `/packs/events/replay` - Rebuild CQRS Projections from Event Store (Admin)
 - **GET** `/packs/{pack_id}/manifest` - Pack Manifest
-- **GET** `/packs/{pack_id}/download` - Pack Download
+- **GET** `/packs/{pack_id}/download` - Pack Download (supports HTTP `Range` / `206 Partial Content`)
+- **POST** `/packs/{pack_id}/publish` - Publish Pack (Admin, emits `PackPublished`)
+- **DELETE** `/packs/{pack_id}` - Delete Pack (Admin, emits `PackDeleted`)
+- **GET** `/packs/{pack_id}/history` - Pack Lifecycle Event Stream (Event Sourcing)
+- **GET** `/packs/{pack_id}/status` - Pack Projected State & Classroom Distribution (CQRS)
+- **GET** `/classrooms/{classroom_id}/packs` - Classroom Pack Distribution State (CQRS)
+- **POST** `/internal/packs/{pack_id}/synchronization` - Record Classroom Sync Acknowledgment (`PackSynchronized`)
 
 ## Planner
 

@@ -25,6 +25,7 @@ from shared.config import get_settings
 from shared.security import InternalAuthMiddleware
 from shared.tracing import TracingMiddleware
 from shared.resilience import RateLimitMiddleware
+from shared.discovery import get_service_registry
 
 from app.context import bind_application
 from app.middleware.structlog_middleware import StructuredLoggingMiddleware
@@ -61,6 +62,16 @@ async def lifespan(app: FastAPI):
         limits=limits,
     )
     app.state.started_at = time.time()
+
+    # Bootstrap ServiceRegistry with configured downstream service instances
+    registry = get_service_registry()
+    registry.register("content-pipeline", "default", settings.content_pipeline_url)
+    registry.register("inference-service", "default", settings.inference_service_url)
+    registry.register("pack-service", "default", settings.pack_service_url)
+    registry.register("pihub", "default", settings.pihub_url)
+    if settings.voice_service_enabled:
+        registry.register("voice-service", "default", settings.voice_service_url)
+
     app.state.discovery_task = asyncio.create_task(discovery_beacon_loop())
     try:
         yield

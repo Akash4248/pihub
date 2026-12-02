@@ -10,7 +10,7 @@ Defines data structures for:
 
 from datetime import datetime
 from typing import Dict, List, Optional, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PackChunk(BaseModel):
@@ -46,8 +46,8 @@ class PackManifest(BaseModel):
     checksum: Optional[str] = Field(default=None, description="SHA256 checksum of pack contents")
     archive_path: Optional[str] = Field(default=None, description="Path to compressed pack archive")
     
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "metadata": {
                     "pack_id": "class7_science",
@@ -73,6 +73,7 @@ class PackManifest(BaseModel):
                 }
             }
         }
+    )
 
 
 class PackGenerationRequest(BaseModel):

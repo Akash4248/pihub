@@ -192,6 +192,21 @@ class EducationalRetrievalEngine:
 
         ranked.sort(key=lambda item: item["score"], reverse=True)
 
-        # Drop very low-signal results before truncating.
+        # Primary high-confidence threshold, with a softer relative floor so
+        # multi-passage questions don't collapse to 1 chunk when supporting
+        # passages score just below 0.25.
         filtered = [item for item in ranked if item["score"] >= 0.25]
+        min_recall_target = min(limit, 3)
+        if ranked and len(filtered) < min_recall_target:
+            top_score = ranked[0]["score"]
+            soft_floor = max(0.18, 0.50 * top_score)
+            seen_ids = {item["id"] for item in filtered}
+            for item in ranked:
+                if item["id"] in seen_ids:
+                    continue
+                if item["score"] >= soft_floor:
+                    filtered.append(item)
+                    seen_ids.add(item["id"])
+                if len(filtered) >= min_recall_target:
+                    break
         return filtered[:limit]

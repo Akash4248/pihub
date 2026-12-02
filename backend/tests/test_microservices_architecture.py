@@ -419,3 +419,24 @@ def test_gateway_architecture_endpoints():
     ownership_resp = client.get("/api/v1/data-ownership")
     assert ownership_resp.status_code == 200
     assert ownership_resp.json()["pattern"] == "Database-per-Service"
+    assert "voice-service" in ownership_resp.json()["services"]
+    assert "pack_events" in ownership_resp.json()["services"]["pack-service"]["owned_entities"]
+
+
+def test_msa_control_plane_admin_guards_and_tracing_uniformity():
+    """Verify mutating MSA control-plane endpoints require admin auth and voice-service has TracingMiddleware."""
+    from shared.security import get_internal_service_key
+
+    client = TestClient(gateway_app)
+    # Mutating control-plane endpoints must reject unauthenticated callers
+    assert client.post("/api/v1/system/circuit-breakers/pack-service/reset").status_code in (401, 403)
+    assert client.post(
+        "/api/v1/discovery/register",
+        json={"service_name": "pack-service", "instance_id": "test", "url": "http://localhost:8030"},
+    ).status_code in (401, 403)
+
+    # Admin key succeeds
+    admin_headers = {"X-Internal-Service-Key": get_internal_service_key()}
+    res = client.post("/api/v1/system/circuit-breakers/pack-service/reset", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"

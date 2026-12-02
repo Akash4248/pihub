@@ -22,6 +22,7 @@ from tts import get_tts_engine
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.security import InternalAuthMiddleware  # noqa: E402
+from shared.tracing import TracingMiddleware  # noqa: E402
 
 
 def create_app() -> FastAPI:
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(TracingMiddleware, service_name="voice-service")
     app.add_middleware(InternalAuthMiddleware)
 
     audio_root = Path(os.getenv("VOICE_AUDIO_ROOT", "/tmp/idp_voice_audio"))
