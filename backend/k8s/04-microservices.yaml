@@ -1,0 +1,347 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      containers:
+        - name: gateway
+          image: pihub-gateway:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: pihub
+spec:
+  type: NodePort
+  selector:
+    app: gateway
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: content-pipeline
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: content-pipeline
+  template:
+    metadata:
+      labels:
+        app: content-pipeline
+    spec:
+      containers:
+        - name: content-pipeline
+          image: pihub-content-pipeline:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          volumeMounts:
+            - name: shared-storage
+              mountPath: /shared
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1500m"
+              memory: "2Gi"
+      volumes:
+        - name: shared-storage
+          persistentVolumeClaim:
+            claimName: pihub-shared-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: content-pipeline
+  namespace: pihub
+spec:
+  selector:
+    app: content-pipeline
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-service
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inference-service
+  template:
+    metadata:
+      labels:
+        app: inference-service
+    spec:
+      containers:
+        - name: inference-service
+          image: pihub-inference-service:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8010
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          readinessProbe:
+            httpGet:
+              path: /ai/health
+              port: 8010
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-service
+  namespace: pihub
+spec:
+  selector:
+    app: inference-service
+  ports:
+    - port: 8010
+      targetPort: 8010
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pihub
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pihub
+  template:
+    metadata:
+      labels:
+        app: pihub
+    spec:
+      containers:
+        - name: pihub
+          image: pihub-node:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8020
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          volumeMounts:
+            - name: shared-storage
+              mountPath: /shared
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8020
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+      volumes:
+        - name: shared-storage
+          persistentVolumeClaim:
+            claimName: pihub-shared-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pihub
+  namespace: pihub
+spec:
+  selector:
+    app: pihub
+  ports:
+    - port: 8020
+      targetPort: 8020
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pack-service
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pack-service
+  template:
+    metadata:
+      labels:
+        app: pack-service
+    spec:
+      containers:
+        - name: pack-service
+          image: pihub-pack-service:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8030
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          volumeMounts:
+            - name: shared-storage
+              mountPath: /shared
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8030
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+      volumes:
+        - name: shared-storage
+          persistentVolumeClaim:
+            claimName: pihub-shared-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pack-service
+  namespace: pihub
+spec:
+  selector:
+    app: pack-service
+  ports:
+    - port: 8030
+      targetPort: 8030
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voice-service
+  namespace: pihub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voice-service
+  template:
+    metadata:
+      labels:
+        app: voice-service
+    spec:
+      containers:
+        - name: voice-service
+          image: pihub-voice-service:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8050
+          envFrom:
+            - configMapRef:
+                name: pihub-config
+            - secretRef:
+                name: pihub-secrets
+          volumeMounts:
+            - name: shared-storage
+              mountPath: /shared
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8050
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+      volumes:
+        - name: shared-storage
+          persistentVolumeClaim:
+            claimName: pihub-shared-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: voice-service
+  namespace: pihub
+spec:
+  selector:
+    app: voice-service
+  ports:
+    - port: 8050
+      targetPort: 8050
